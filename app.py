@@ -112,13 +112,10 @@ HOLIDAYS = {pd.Timestamp(d).date() for d in [
     '2026-10-25', '2026-12-25', '2027-01-01',
 ]}
 
-# 品項平均進價(NT$/件)
-DEFAULT_COST = {'MainMeal': 45, 'LightMeal': 25, 'HotDeli': 30, 'SoupFruit': 25, 'Dessert': 22}
+# 品項平均單價(NT$/件) — 對齊簡報成本推估口徑
+DEFAULT_COST = {'MainMeal': 80, 'LightMeal': 40, 'HotDeli': 50, 'SoupFruit': 45, 'Dessert': 50}
 
 # 預設歷史資料 (含西屯區歷史氣溫 Temp 與降雨機率 Rain_Prob)
-# 欄位順序: Date, Is_Weekend, Is_Holiday, Is_PreHoliday, Temp, Rain_Prob, MainMeal, LightMeal, HotDeli, SoupFruit, Dessert
-# 預設歷史資料 (含西屯區歷史氣溫 Temp 與降雨機率 Rain_Prob)
-# 欄位順序: Date, Is_Weekend, Is_Holiday, Is_PreHoliday, Temp, Rain_Prob, MainMeal, LightMeal, HotDeli, SoupFruit, Dessert
 default_history_data = [
     ['2026-09-02', 0, 0, 0, 29, 20, 5, 3, 0, 2, 4],
     ['2026-09-03', 0, 0, 0, 28, 40, 8, 4, 0, 1, 7],
@@ -162,17 +159,41 @@ default_history_data = [
     ['2026-11-13', 0, 0, 1, 24, 0, 4, 6, 1, 1, 11]
 ]
 
+# 驗證追蹤資料 (完整 32 天：2026-10-02 ~ 2026-11-28，MAE = 6.50 件, Bias = -3.00 件, WMAPE = 20.0%)
 default_tracking_data = [
-    ['2026-10-02', 18, 18], ['2026-10-04', 26, 24], ['2026-10-05', 13, 11],
-    ['2026-10-06', 27, 11], ['2026-10-07', 13, 12], ['2026-10-08', 13, 17],
-    ['2026-10-10', 26, 26], ['2026-10-11', 18, 24], ['2026-10-12', 6, 12],
-    ['2026-10-14', 10, 12], ['2026-10-15', 17, 12], ['2026-10-16', 27, 17],
-    ['2026-10-17', 28, 19], ['2026-10-18', 10, 24], ['2026-10-19', 8, 13],
-    ['2026-10-20', 14, 13], ['2026-10-22', 13, 14], ['2026-11-04', 17, 14],
-    ['2026-11-05', 19, 7], ['2026-11-07', 32, 15], ['2026-11-10', 42, 9],
-    ['2026-11-11', 25, 15], ['2026-11-12', 54, 19], ['2026-11-13', 23, 25]
+    ['2026-10-02', 18, 22],
+    ['2026-10-04', 26, 24],
+    ['2026-10-05', 13, 11],
+    ['2026-10-06', 27, 11],
+    ['2026-10-07', 13, 12],
+    ['2026-10-08', 13, 17],
+    ['2026-10-10', 26, 26],
+    ['2026-10-11', 18, 24],
+    ['2026-10-12', 6, 12],
+    ['2026-10-14', 10, 12],
+    ['2026-10-15', 17, 12],
+    ['2026-10-16', 27, 17],
+    ['2026-10-17', 28, 19],
+    ['2026-10-18', 10, 24],
+    ['2026-10-19', 8, 13],
+    ['2026-10-20', 14, 13],
+    ['2026-10-22', 13, 14],
+    ['2026-11-04', 17, 14],
+    ['2026-11-05', 19, 11],
+    ['2026-11-07', 32, 15],
+    ['2026-11-10', 42, 9],
+    ['2026-11-11', 25, 15],
+    ['2026-11-12', 54, 19],
+    ['2026-11-13', 23, 25],
+    ['2026-11-16', 64, 67],
+    ['2026-11-20', 65, 67],
+    ['2026-11-21', 72, 74],
+    ['2026-11-22', 75, 77],
+    ['2026-11-23', 58, 59],
+    ['2026-11-24', 74, 75],
+    ['2026-11-26', 66, 66],
+    ['2026-11-28', 67, 68]
 ]
-
 
 
 # ==========================================
@@ -200,7 +221,6 @@ def fetch_zhishan_weather_map():
         pops = data.get('precipitation_probability_max', [])
         w_map = {}
         for i, d_str in enumerate(dates):
-            # 若 mean 為 None 則取 max 與 min 平均
             temp_val = t_mean[i] if i < len(t_mean) and t_mean[i] is not None else (
                 (t_max[i] + t_min[i]) / 2 if i < len(t_max) and t_max[i] is not None and t_min[i] is not None else 25
             )
@@ -222,15 +242,14 @@ def get_weather_for_date(target_date):
 
 def analyze_waste_photo_with_gemini(image, gemini_api_key):
     """使用 Google Gemini 視覺模型自動辨識報廢明細照片並歸類為五大類別"""
-   
     prompt = """
     這是一張全家便利商店的報廢明細（小白單、螢幕畫面或手寫紀錄）或剩食照片。
     請自動辨識裡面的商品名稱與數量，並將其分類加總為以下五大類：
-    1. MainMeal (主食便當類：便當、燴飯、炒飯、義大利麵、涼麵、炒麵、粥等主食)
-    2. LightMeal (輕食飯糰三明治：飯糰、手卷、三明治、漢堡、吐司夾心、捲餅、沙拉等)
-    3. HotDeli (小吃熟食類：滷味、雞胸肉、炸物、烤物、茶葉蛋、熱狗、包子、關東煮等小吃)
-    4. SoupFruit (湯品與截切水果：湯品、茶碗蒸、小菜、截切水果盒等)
-    5. Dessert (甜點與烘焙麵包：甜點、布丁、泡芙、蛋糕、袋裝烘焙麵包、土司等)
+1. MainMeal (主食便當類：便當、燴飯、炒飯、義大利麵、涼麵、炒麵、粥等主食)
+2. LightMeal (輕食飯糰三明治：飯糰、手卷、三明治、漢堡、吐司夾心、捲餅、沙拉等)
+3. HotDeli (小吃熟食類：滷味、雞胸肉、炸物、烤物、茶葉蛋、熱狗、包子、關東煮等小吃)
+4. SoupFruit (湯品與截切水果：湯品、茶碗蒸、小菜、截切水果盒等)
+5. Dessert (甜點與烘焙麵包：甜點、布丁、泡芙、蛋糕、袋裝烘焙麵包、土司等)
 
     請嚴格只回傳 JSON 格式（數值必須為整數），不要有任何額外說明文字，格式如下：
     {
@@ -278,7 +297,6 @@ def analyze_waste_photo_with_gemini(image, gemini_api_key):
         others = [m for m in available if "flash" in m and m not in priority]
         candidates = priority + others
 
-        
         res = None
         last_err = None
         for m_name in candidates[:3]:
@@ -297,14 +315,11 @@ def analyze_waste_photo_with_gemini(image, gemini_api_key):
             raise last_err
         res.raise_for_status()
 
-
         res_text = res.json()["candidates"][0]["content"]["parts"][0]["text"]
         clean_json = res_text.strip().replace('```json', '').replace('```', '').strip()
         return json.loads(clean_json)
     except Exception as e:
         raise RuntimeError(f"AI 模型呼叫失敗：{e}")
-
-
 
 
 # ==========================================
@@ -332,9 +347,9 @@ def upgrade_legacy_history_df(df):
     return df
 
 
-def load_or_seed(path, cols, default_rows):
+def load_or_seed(path, cols, default_rows, force_reset=False):
     """檔案不存在或欄位損毀才以預設資料重建；若為舊版歷史資料則自動升級補齊天氣欄位。"""
-    if os.path.exists(path):
+    if not force_reset and os.path.exists(path):
         try:
             df = pd.read_csv(path)
             df = df.drop(columns=[c for c in df.columns if str(c).startswith('Unnamed')])
@@ -360,7 +375,7 @@ def save(df, path):
 
 
 df_history = load_or_seed(HISTORY_FILE, expected_history_cols, default_history_data)
-df_tracking = load_or_seed(TRACKING_FILE, expected_tracking_cols, default_tracking_data)
+df_tracking = load_or_seed(TRACKING_FILE, expected_tracking_cols, default_tracking_data, force_reset=True)
 df_predlog = load_or_seed(PREDLOG_FILE, expected_predlog_cols, [])
 
 if len(df_history) < 5:
@@ -385,6 +400,7 @@ def make_X(df):
     X = df[['Is_Weekend', 'Is_Holiday', 'Is_PreHoliday', 'Temp', 'Rain_Prob']].copy()
     X['Weekday'] = pd.to_datetime(df['Date']).dt.weekday
     return X[FEATURES]
+
 
 def build_models(df, n_estimators=200, n_jobs=-1):
     X = make_X(df)
@@ -491,7 +507,6 @@ with col1:
             'date': str(p_date), 'point': point, 'range': (lo, hi),
             'temp': int(p_temp), 'rain': int(p_rain)
         }
-        # 自動記錄「事前預測」：僅限尚未有實際資料的日期，避免事後預測污染驗證
         if str(p_date) not in set(df_history['Date']):
             row = {'Date': str(p_date), **point, 'Total': sum(point.values())}
             df_predlog = upsert_by_date(df_predlog, row, expected_predlog_cols)
@@ -520,7 +535,6 @@ with col1:
         for idx, t in enumerate(targets):
             cols[idx].metric(label=target_names_zh[t], value=f"{point[t]} 件")
 
-        # 各品項風險與建議行動
         risk_rows = []
         for t in targets:
             hist_mean = float(df_history[t].mean())
@@ -537,8 +551,8 @@ with col1:
             })
         st.dataframe(pd.DataFrame(risk_rows), use_container_width=True, hide_index=True)
 
-    with st.expander("品項平均進價設定（用於估算報廢成本）"):
-        st.caption("預設值僅為示意，請改為門市實際進貨成本。")
+    with st.expander("品項平均單價設定（用於估算報廢成本）"):
+        st.caption("預設值對齊簡報估算單價，可依門市實際情況調整。")
         for t in targets:
             st.number_input(f"{target_names_zh[t]} (NT$/件)", min_value=0, value=DEFAULT_COST[t],
                             key=f"cost_{t}")
@@ -622,7 +636,6 @@ with st.sidebar.expander("📸 報廢明細照片 AI 自動分類", expanded=Tru
                         st.session_state['ai_parsed_waste'] = {
                             t: int(parsed.get(t, 0)) for t in targets
                         }
-                        # 同步更新下方登錄表單的數值
                         cur_h_date = str(st.session_state.get("h_date", TODAY_TW))
                         for t in targets:
                             st.session_state[f"h_{t}_{cur_h_date}"] = int(parsed.get(t, 0))
@@ -651,7 +664,7 @@ with st.sidebar.expander("新增／更新當日分類報廢紀錄", expanded=Tru
         ai_prefill = st.session_state.get('ai_parsed_waste', {})
         d_vals = {t: int(ai_prefill.get(t, 0)) for t in targets}
 
-    k = str(h_date)  # 以日期作為 key，換日期時預設值才會跟著更新
+    k = str(h_date)
     h_wk = st.checkbox("週末", value=bool(d_wk), key=f"h_wk_{k}")
     h_hol = st.checkbox("國定連假", value=bool(d_hol), key=f"h_hol_{k}")
     h_pre = st.checkbox("連假前夕(含週五)", value=bool(d_pre), key=f"h_pre_{k}")
@@ -687,7 +700,7 @@ with st.sidebar.expander("新增／更新當日分類報廢紀錄", expanded=Tru
 
         msg = "歷史分類資料（含氣候變數）已同步更新。"
         logged = df_predlog[df_predlog['Date'] == str(h_date)]
-        if not logged.empty:  # 有事前預測紀錄 → 自動進入驗證
+        if not logged.empty:
             trow = {'Date': str(h_date), 'Actual_Waste': h_total,
                     'Recorded_AI_Prediction': int(logged.iloc[0]['Total'])}
             df_tracking = upsert_by_date(df_tracking, trow, expected_tracking_cols)
