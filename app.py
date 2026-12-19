@@ -826,8 +826,8 @@ with tab3:
     st.dataframe(display_log, use_container_width=True, hide_index=True)
     st.download_button("下載事前預測紀錄 (CSV)", df_predlog.to_csv(index=False).encode('utf-8-sig'),
                        file_name="familymart_prediction_log.csv", mime="text/csv")
-```[cite: 1, 2]
 
-貼完存檔後，等 Streamlit 重啟完成，再看一次右邊驗證指標是不是 40 天、MAE 4.92、Bias +0.23、WMAPE 26.6%[cite: 1]。
+
+
 
 # 以下函式、側邊欄與主畫面與你原本的 app.py 相同，已於附檔 app_full_aligned.py 完整保留。
